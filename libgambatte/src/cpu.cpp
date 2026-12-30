@@ -522,6 +522,9 @@ void CPU::process(unsigned long const cycles) {
 	mem_.updateInput();
 
 	hitInterruptAddress = -1;
+	// resume semantics: don't re-report the address we are currently parked
+	// on; only stop once it is reached again after executing something.
+	long entrySkipPc = pc;
 
 	unsigned long cycleCounter = cycleCounter_;
 
@@ -537,7 +540,7 @@ void CPU::process(unsigned long const cycles) {
 			unsigned char operandHigh;
 			unsigned char operandLow;
 
-			for (int i = 0; i < numInterruptAddresses; ++i) {
+			for (int i = 0; entrySkipPc != pc && i < numInterruptAddresses; ++i) {
 				if (pc == (interruptAddresses[i] & 0xFFFF)) {
 					unsigned bank = interruptAddresses[i] >> 16;
 
@@ -551,6 +554,8 @@ void CPU::process(unsigned long const cycles) {
 
 			if (hitInterruptAddress != -1)
 				break;
+
+			entrySkipPc = -1;
 
 			unsigned result[14];
 			if (callbacksActive && traceCallback_) {

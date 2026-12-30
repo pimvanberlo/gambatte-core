@@ -82,6 +82,49 @@ GBEXPORT int gambatte_runfor(GB *g, unsigned *videoBuf, int pitch, unsigned *aud
 	return ret;
 }
 
+// --- local addition: whole-segment runner ------------------------------
+// Runs until an armed interrupt address is hit or maxframes video frames
+// complete. Joypad input comes from a demo byte buffer indexed by completed
+// frames (byte layout == InputGetter buttons), replicating the Python loop
+// (one runfor + hit poll per frame) without per-frame FFI crossings.
+namespace {
+struct SegInput {
+	unsigned char const *demo;
+	int len;
+	int frame;
+};
+SegInput seg_input = { 0, 0, 0 };
+unsigned seg_input_getter(void *) {
+	int i = seg_input.frame;
+	return (seg_input.demo && i < seg_input.len) ? seg_input.demo[i] : 0;
+}
+unsigned seg_video[160 * 144];
+unsigned seg_audio[(35112 + 2064) * 2];
+}
+
+GBEXPORT int gambatte_runsegment(GB *g, unsigned char const *demo, int demolen,
+                                 int maxframes, int *framesOut) {
+	seg_input.demo = demo;
+	seg_input.len = demolen;
+	seg_input.frame = 0;
+	g->setInputGetter(seg_input_getter, 0);
+	int hit = -1;
+	while (seg_input.frame < maxframes) {
+		std::size_t samps = 35112;
+		int r = g->runFor(seg_video, 160, seg_audio, samps);
+		if (r >= 0)
+			seg_input.frame++;
+		hit = g->getHitInterruptAddress();
+		if (hit != -1)
+			break;
+	}
+	if (framesOut)
+		*framesOut = seg_input.frame;
+	seg_input.demo = 0;
+	return hit;
+}
+// ------------------------------------------------------------------------
+
 GBEXPORT int gambatte_updatescreenborder(GB *g, unsigned *videoBuf, int pitch) {
 	return g->updateScreenBorder(videoBuf, pitch);
 }
